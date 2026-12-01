@@ -14,9 +14,19 @@ _SENSITIVE_KEY_RE = re.compile(r"(?i)(_KEY|_TOKEN|_SECRET|_PASSWORD|_HASH)$")
 _QUOTED_VALUE_RE = re.compile(r'^"(.*)"$|^\'(.*)\'$', re.DOTALL)
 
 
+class InvalidEnvError(ValueError):
+    """Rejected env key or value; main.py maps it to HTTP 400."""
+
+
 def _validate_key(key: str) -> None:
-    if not _VALID_KEY_RE.match(key):
-        raise ValueError(f"Invalid env key: {key!r}. Must match ^[A-Z_][A-Z0-9_]*$")
+    if not _VALID_KEY_RE.fullmatch(key):
+        raise InvalidEnvError(f"Invalid env key: {key!r}. Must match ^[A-Z_][A-Z0-9_]*$")
+
+
+def validate_env_value(value: str) -> None:
+    """A CR, LF or NUL would let one value add extra lines to the env file."""
+    if any(c in value for c in "\r\n\0"):
+        raise InvalidEnvError("Env value must not contain CR, LF or NUL characters.")
 
 
 def _parse_value(raw: str) -> str:
@@ -50,6 +60,7 @@ def read_env(path: Path) -> dict[str, str]:
 def set_env(path: Path, key: str, value: str) -> None:
     """Atomically set a key in the env file. Preserves comments and ordering."""
     _validate_key(key)
+    validate_env_value(value)
     path.parent.mkdir(parents=True, exist_ok=True)
 
     lines: list[str] = []

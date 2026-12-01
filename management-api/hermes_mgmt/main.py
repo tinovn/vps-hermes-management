@@ -13,6 +13,7 @@ from starlette.responses import Response
 from hermes_mgmt import __version__
 from hermes_mgmt.config import get_settings
 from hermes_mgmt.deps import get_rate_limiter
+from hermes_mgmt.env_file import InvalidEnvError
 from hermes_mgmt.models import ApiResponse
 
 logging.basicConfig(level=logging.INFO)
@@ -35,12 +36,10 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        key_preview = settings.mgmt_api_key[:8] if len(settings.mgmt_api_key) >= 8 else "***"
         logger.info(
-            "Hermes Management API v%s starting on port %d (API key prefix: %s...)",
+            "Hermes Management API v%s starting on port %d",
             __version__,
             settings.mgmt_port,
-            key_preview,
         )
         yield
         get_rate_limiter().cleanup()
@@ -49,8 +48,9 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Hermes Management API",
         version=__version__,
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
         lifespan=lifespan,
     )
 
@@ -77,6 +77,13 @@ def create_app() -> FastAPI:
             status_code=exc.status_code,
             content=ApiResponse(ok=False, error=str(exc.detail)).model_dump(),
             headers=getattr(exc, "headers", None),
+        )
+
+    @app.exception_handler(InvalidEnvError)
+    async def invalid_env_handler(request: Request, exc: InvalidEnvError) -> JSONResponse:
+        return JSONResponse(
+            status_code=400,
+            content=ApiResponse(ok=False, error=str(exc)).model_dump(),
         )
 
     @app.get("/health", tags=["meta"])
