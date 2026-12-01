@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -35,6 +36,15 @@ from hermes_mgmt.systemd_ctl import restart
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["roles"], dependencies=[Depends(require_auth)])
+
+# Role ids become file names (<id>.yaml): no dots, no slashes.
+_ROLE_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+
+
+def _check_role_id(role_id: str) -> None:
+    if not _ROLE_ID_RE.fullmatch(role_id):
+        raise HTTPException(status_code=400, detail="Role id must match ^[a-z0-9][a-z0-9_-]{0,63}$")
+
 
 # Repo config dir (rules + preset roles ship here). Resolve relative to this
 # file: hermes_mgmt/routes/roles.py -> repo root is 3 parents up, but on a VPS
@@ -113,6 +123,8 @@ async def list_rules() -> ApiResponse:
 
 @router.get("/api/rules/{group_id}", response_model=ApiResponse)
 async def get_rule(group_id: str) -> ApiResponse:
+    if not _ROLE_ID_RE.fullmatch(group_id):
+        raise HTTPException(status_code=400, detail="Rule group id không hợp lệ.")
     f = _rules_dir() / f"{group_id}.md"
     if not f.exists():
         raise HTTPException(status_code=404, detail=f"Rule group '{group_id}' không tồn tại.")
@@ -124,6 +136,7 @@ async def get_rule(group_id: str) -> ApiResponse:
 
 def _load_role(settings: Settings, role_id: str) -> dict | None:
     """Custom role (HERMES_HOME) takes priority over preset (repo config)."""
+    _check_role_id(role_id)
     for base in (_custom_roles_dir(settings), _preset_roles_dir()):
         f = base / f"{role_id}.yaml"
         if f.exists():
@@ -213,6 +226,7 @@ async def create_role(
     rid = str(body.get("id", "")).strip().lower().replace(" ", "-")
     if not rid:
         raise HTTPException(status_code=400, detail="Thiếu 'id' cho role.")
+    _check_role_id(rid)
     persona = str(body.get("persona", "")).strip()
     if not persona:
         raise HTTPException(status_code=400, detail="Thiếu 'persona' cho role.")
@@ -248,6 +262,7 @@ async def delete_role(
     settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> ApiResponse:
     """Delete a custom role. Presets cannot be deleted."""
+    _check_role_id(role_id)
     f = _custom_roles_dir(settings) / f"{role_id}.yaml"
     if not f.exists():
         if (_preset_roles_dir() / f"{role_id}.yaml").exists():

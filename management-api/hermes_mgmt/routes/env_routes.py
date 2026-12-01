@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from hermes_mgmt.cli_runner import run_hermes
 from hermes_mgmt.config import Settings
 from hermes_mgmt.deps import get_settings_dep, require_auth
-from hermes_mgmt.env_file import delete_env, mask_value, read_env, set_env
+from hermes_mgmt.env_file import delete_env, mask_value, read_env, set_env, validate_env_value
 from hermes_mgmt.models import ApiResponse, EnvKeyRequest
 from hermes_mgmt.systemd_ctl import restart
 
@@ -18,14 +18,19 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["env"], dependencies=[Depends(require_auth)])
 
 _VALID_KEY_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+# Keys owned by the management service / OS: never writable through this API.
+_PROTECTED_KEYS = {"HERMES_AUTH_TOKEN", "BASH_ENV", "PATH"}
+_PROTECTED_PREFIXES = ("HERMES_MGMT_", "HERMES_LOGIN_", "LD_")
 
 
 def _validate_env_key(key: str) -> None:
-    if not _VALID_KEY_RE.match(key):
+    if not _VALID_KEY_RE.fullmatch(key):
         raise HTTPException(
             status_code=422,
             detail=f"Invalid env key '{key}'. Must match ^[A-Z_][A-Z0-9_]*$",
         )
+    if key in _PROTECTED_KEYS or key.startswith(_PROTECTED_PREFIXES):
+        raise HTTPException(status_code=403, detail=f"Env key '{key}' is protected.")
 
 
 @router.get("/api/env", response_model=ApiResponse)
@@ -51,6 +56,7 @@ async def set_env_key(
     settings: Annotated[Settings, Depends(get_settings_dep)],
 ) -> ApiResponse:
     _validate_env_key(key)
+    validate_env_value(body.value)
     # Hermes splits its env across two files and reads each for a different
     # purpose, so we must update both:
     #   - HERMES_HOME/.env: Hermes Dashboard reads it to render
