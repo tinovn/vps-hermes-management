@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -89,20 +90,24 @@ class Settings(BaseSettings):
     )
 
 
+# Giá trị mặc định / dự phòng cũ: biết trước nên ai cũng gọi được API hoặc tự ký cookie phiên. Gặp thì không chạy.
+_INSECURE_SECRETS = frozenset({
+    "", "changeme",
+    "changeme-set-HERMES_MGMT_API_KEY-in-env",
+    "changeme-set-HERMES_MGMT_SESSION_SECRET-in-env",
+})
+
+
 @lru_cache
 def get_settings() -> Settings:
     try:
         settings = Settings()
-        logger.info(
-            "Settings loaded from env; API key prefix=%s...",
-            settings.mgmt_api_key[:8] if len(settings.mgmt_api_key) >= 8 else "***",
-        )
-        return settings
+        logger.info("Settings loaded from env")
     except Exception as exc:
         logger.warning("Could not load settings from /opt/hermes/.env: %s", exc)
-        return Settings.model_construct(
-            mgmt_api_key="changeme",
-            session_secret="changeme",
+        settings = Settings.model_construct(
+            mgmt_api_key="",
+            session_secret="",
             install_dir=Path("/opt/hermes"),
             templates_dir=Path("/etc/hermes/config"),
             hermes_home=Path("/root/.hermes"),
@@ -111,3 +116,12 @@ def get_settings() -> Settings:
             mgmt_port=9997,
             dashboard_port=9119,
         )
+    # Missing / well-known secrets are replaced by random ones instead of being used: a known API key would let anyone
+    # call the API, a known session secret would let anyone mint a session cookie.
+    if settings.mgmt_api_key.strip() in _INSECURE_SECRETS:
+        logger.error("HERMES_MGMT_API_KEY missing or default: Bearer API disabled until a real key is set in .env")
+        settings.mgmt_api_key = secrets.token_urlsafe(48)
+    if settings.session_secret.strip() in _INSECURE_SECRETS:
+        logger.warning("HERMES_MGMT_SESSION_SECRET missing or default: using a random secret (sessions reset on restart)")
+        settings.session_secret = secrets.token_urlsafe(48)
+    return settings
