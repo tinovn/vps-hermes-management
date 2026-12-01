@@ -40,6 +40,18 @@ def make_test_settings(tmp_dir: Path) -> Settings:
     return s
 
 
+@pytest.fixture(autouse=True)
+def _real_secrets(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    # get_settings() không chạy với khoá mặc định / thiếu khoá (config._INSECURE_SECRETS): mọi bài có khoá như máy thật.
+    from hermes_mgmt.config import get_settings
+
+    monkeypatch.setenv("HERMES_MGMT_API_KEY", _API_KEY)
+    monkeypatch.setenv("HERMES_MGMT_SESSION_SECRET", _SESSION_SECRET)
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def tmp_dir(tmp_path: Path) -> Path:
     return tmp_path

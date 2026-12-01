@@ -56,12 +56,15 @@ class RateLimiter:
         self._store: dict[str, deque[float]] = {}
 
     def _client_ip(self, request: Request) -> str:
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
-        if request.client:
-            return request.client.host
-        return "unknown"
+        # IP socket. Chỉ khi yêu cầu tới từ loopback (Caddy chuyển tiếp) mới đọc X-Forwarded-For, và chỉ giá trị cuối:
+        # Caddy ghi đè header bằng IP thật. Trước đây lấy giá trị ĐẦU từ mọi nơi — người gọi tự đặt header là đổi được
+        # IP, vượt giới hạn đoán mật khẩu.
+        host = request.client.host if request.client else "unknown"
+        if host in ("127.0.0.1", "::1"):
+            hops = [p.strip() for p in request.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
+            if hops:
+                return hops[-1]
+        return host
 
     def is_blocked(self, request: Request) -> bool:
         ip = self._client_ip(request)
