@@ -826,6 +826,8 @@ cat > "${INSTALL_DIR}/Caddyfile" <<'CADDYFILE'
         reverse_proxy 127.0.0.1:9119 {
             header_up Host "localhost:9119"
             header_up Origin "http://127.0.0.1:9119"
+            # Hermes >= 1.0.1 khong nhung ma phien vao trang nua: Caddy (da kiem cookie hermes_auth) gui ma thay trinh duyet.
+            header_up X-Hermes-Session-Token {$HERMES_AUTH_TOKEN}
             flush_interval -1
             transport http {
                 read_timeout 24h
@@ -903,7 +905,9 @@ User=root
 WorkingDirectory=${INSTALL_DIR}
 EnvironmentFile=${INSTALL_DIR}/.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/local/bin/hermes dashboard --no-open --host 127.0.0.1 --port ${DASHBOARD_PORT}
+# Hermes >= 1.0.1 doi ma phien: dung HERMES_AUTH_TOKEN (Caddy gui kem) va bao ten mien that. Lay tu .env luc khoi dong nen doi
+# ten mien khong phai sua unit.
+ExecStart=/usr/bin/env HERMES_DASHBOARD_PUBLIC_URL=https://\${DOMAIN} HERMES_DASHBOARD_SESSION_TOKEN=\${HERMES_AUTH_TOKEN} /usr/local/bin/hermes dashboard --no-open --host 127.0.0.1 --port ${DASHBOARD_PORT}
 Restart=always
 RestartSec=5
 StandardOutput=journal
