@@ -12,7 +12,9 @@ WorkingDirectory=/opt/hermes
 EnvironmentFile=/opt/hermes/.env
 Environment=HOME=/opt/hermes
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/local/bin/hermes dashboard --no-open --host 127.0.0.1 --port 9119
+# Hermes >= 1.0.1 doi ma phien: dung HERMES_AUTH_TOKEN (Caddy gui kem) va bao ten mien that. Lay tu .env luc khoi dong nen doi
+# ten mien khong phai sua unit.
+ExecStart=/usr/bin/env HERMES_DASHBOARD_PUBLIC_URL=https://${DOMAIN} HERMES_DASHBOARD_SESSION_TOKEN=${HERMES_AUTH_TOKEN} /usr/local/bin/hermes dashboard --no-open --host 127.0.0.1 --port 9119
 Restart=always
 RestartSec=5
 StandardOutput=journal
